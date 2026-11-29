@@ -1,0 +1,11 @@
+kind: role
+version: v7
+metadata:
+  name: "{{ teleport_bot_manager_role }}"
+spec:
+  allow:
+    rules:
+      - resources: ["bot"]
+        verbs: ["list", "read", "create", "update", "delete"]
+      - resources: ["token"]
+        verbs: ["list", "read", "create", "update", "delete"]

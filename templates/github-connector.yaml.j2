@@ -18,3 +18,9 @@ spec:
       roles:
         - "{{ teleport_developer_role | default('vps-developer') }}"
 {% endif %}
+{% if github_bot_manager_team | default('') | length > 0 %}
+    - organization: "{{ github_org }}"
+      team: "{{ github_bot_manager_team }}"
+      roles:
+        - "{{ teleport_bot_manager_role | default('bot-manager') }}"
+{% endif %}

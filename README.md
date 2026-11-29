@@ -13,8 +13,8 @@ GitHub Actions ──(GitHub OIDC)──> Teleport bot ──(short-lived cert)�
 ```
 
 Deploys are keyless: the workflow exchanges GitHub's OIDC token for a
-short-lived Teleport SSH certificate belonging to a bot scoped to the `fifa`
-repository. No long-lived SSH private key is stored in GitHub.
+short-lived Teleport SSH certificate belonging to a bot scoped to the
+configured repository. No long-lived SSH private key is stored in GitHub.
 
 ## Example deployment
 
@@ -35,9 +35,10 @@ Substitute your own domain/port throughout if you fork this repo.
   (latest, or a pinned `teleport_version`).
 - Writes `/etc/teleport.yaml` with the auth, proxy and SSH services enabled
   on one host, and Let's Encrypt ACME on port 443.
-- Creates two Teleport roles (`vps-admin`, `vps-developer`) with static
-  `root`/`ubuntu` logins.
-- Creates a Machine & Workload Identity bot (`github-actions-fifa`), a role
+- Creates Teleport roles for SSH access (`vps-admin`, `vps-developer`) and
+  Bot management (`bot-manager`). The Bot manager role can manage Teleport
+  Bots and join tokens but grants no SSH logins.
+- Creates a Machine & Workload Identity bot (`github-actions-ovh-setup`), a role
   restricted to the `role: vps` node and the `ubuntu` login, and a GitHub
   join token limited to one repository, branch and environment. GitHub Actions
   authenticates with OIDC and receives a short-lived certificate; there is no
@@ -121,7 +122,9 @@ paid plan is involved.
 2. Use the org's built-in **`owners`** team as `github_admin_team` — you do not
    have to create a team at all. If you prefer an explicit name, create a team
    such as `vps-admins` and add yourself to it.
-3. Only if you later want non-root users: create a second team (e.g.
+3. Create a `bot-manager` team and add the people who should manage Teleport
+   Bots and join tokens in the Web UI.
+4. Only if you later want non-root SSH users: create another team (e.g.
    `vps-devs`) and set it as `github_developer_team`.
 
 To give someone else access later, invite them to the org and the admin team.
@@ -133,6 +136,7 @@ The playbook creates these roles:
 | --- | --- | --- |
 | `vps-admin` | `github_admin_team` (often `owners`) | `root`, `ubuntu` |
 | `vps-developer` | `github_developer_team` (optional) | `ubuntu` |
+| `bot-manager` | `github_bot_manager_team` (`bot-manager`) | none; manages Bots and join tokens |
 
 Anyone in the admin team can become `root`. With `owners` that is just you
 (plus any co-owner you add), which is what you want on a personal VPS.
@@ -194,9 +198,10 @@ Required, or defaulted by the playbook:
 | `teleport_acme_email` | `you@example.com` | ACME/Let's Encrypt contact address; use a real mailbox (unrelated to login) |
 | `github_org` | `my-org` | org slug; a one-person org is fine |
 | `github_admin_team` | `owners` | team slug; `owners` exists in every org |
+| `github_bot_manager_team` | `bot-manager` | org team mapped to Teleport Bot/token management permissions |
 | `github_oauth_client_id` | `Ov23li...` | public value |
 | `github_oauth_client_secret` | `...` | **secret** |
-| `github_actions_repository` | `my-org/fifa` | owner/repo allowed to use the deploy bot; defaults to `<github_org>/fifa` |
+| `github_actions_repository` | `owner/repository` | Required for local bootstrap; exact owner/repo allowed to use the deploy bot. Actions derives this from the running repository. |
 
 Optional: `ansible_ssh_port` (default `22`), `github_developer_team`,
 `ssh_control_allow_cidr`, `ansible_ssh_private_key_file`, `teleport_version`,
@@ -228,12 +233,12 @@ bash scripts/local-test.sh --check --diff
 local deploys do not verify the VPS host key.
 
 **This local run also bootstraps the CI bot.** If you are adopting keyless
-deploys on an existing VPS, run the playbook once with SSH key access (or run
-the `tctl` commands manually on the host) so the `github-actions-fifa` bot,
-role and join token exist. Set `github_actions_repository` first (or let it
-default to `<github_org>/fifa`), because the token is scoped to that
-repository. Only then can the Actions workflow authenticate. Once it succeeds,
-the SSH key is no longer used by CI and can be removed from GitHub and from
+deploys on an existing VPS, set `github_actions_repository` to the exact
+`owner/repository` that will run this workflow, then run the playbook once
+with SSH key access (or run the `tctl` commands manually on the host). This
+creates the `github-actions-ovh-setup` bot, role and repository-scoped join
+token. Only then can the Actions workflow authenticate. Once it succeeds, the
+SSH key is no longer used by CI and can be removed from GitHub and from
 `authorized_keys`.
 
 In `--check` mode the `tctl create --force` tasks are skipped (package and
@@ -246,9 +251,9 @@ Verify on the VPS:
 sudo systemctl status teleport --no-pager
 sudo tctl status
 sudo tctl get github/github
-sudo tctl get bot/github-actions-fifa
-sudo tctl get role/github-actions-fifa
-sudo tctl get token/github-actions-fifa
+sudo tctl get bot/github-actions-ovh-setup
+sudo tctl get role/github-actions-ovh-setup
+sudo tctl get token/github-actions-ovh-setup
 curl -sS https://vps.example.com/webapi/ping
 ```
 
@@ -294,7 +299,8 @@ Settings → Environments → `production` → **Environment variables**:
 | `VPS_USER` | no | `ubuntu` (default); must be in the bot role's logins |
 | `TELEPORT_ACME_EMAIL` | no | defaults to `admin@<domain>` — set a real address, since that mailbox may not exist |
 | `GH_DEVELOPER_TEAM` | no | `vps-devs` |
-| `TELEPORT_BOT_NAME` | no | `github-actions-fifa` (default) |
+| `GH_BOT_MANAGER_TEAM` | no | `bot-manager` (default) |
+| `TELEPORT_BOT_NAME` | no | `github-actions-ovh-setup` (default) |
 | `GH_ACTIONS_REF` | no | `refs/heads/main` (default) |
 | `GH_ACTIONS_ENVIRONMENT` | no | `production` (default) |
 
@@ -390,7 +396,7 @@ code, not the secrets.
   the token resource only accepts the configured repository, ref and
   environment. The bot role allows only the `ubuntu` login on the
   `role: vps` node.
-- To revoke CI access entirely, run `sudo tctl bots rm github-actions-fifa`
+- To revoke CI access entirely, run `sudo tctl bots rm github-actions-ovh-setup`
   (or remove the bot and token resources) and redeploy; the workflow will fail
   to authenticate until you bootstrap it again.
 
@@ -446,11 +452,12 @@ Open the printed URL to set a password and MFA.
 | --- | --- |
 | Change domain | Update `teleport_domain_or_ip` / `TELEPORT_DOMAIN`, `inventory.ini`, DNS, and the OAuth callback URL, then redeploy |
 | Add a developer team | Set `github_developer_team` / `GH_DEVELOPER_TEAM`, add members, redeploy |
+| Manage Teleport Bots | Add members to the GitHub `bot-manager` team; they receive the Teleport `bot-manager` role at their next login |
 | Add another admin | Invite them to the org and to `github_admin_team` (`owners` or your own team). No redeploy needed — teams are read from GitHub at login |
 | Rotate the OAuth secret | Generate a new secret in the OAuth app, update the GitHub secret **and** local `vars.yml`, redeploy |
 | Pin Teleport | Set `teleport_version` locally, or pass the `teleport_version` workflow input |
-| Change the CI repository/ref/environment | Update `github_actions_repository` / `github_actions_ref` / `github_actions_environment` (or the `GITHUB_ACTIONS_*` environment variables) and redeploy locally. GitHub Actions cannot redeploy until it is allowed again |
-| Revoke CI access | `sudo tctl bots rm github-actions-fifa` and `sudo tctl rm token/github-actions-fifa`. Bootstrap with a local run if you want to restore it |
+| Change the CI repository/ref/environment | Update `github_actions_repository` / `github_actions_ref` / `github_actions_environment` (or the `GH_ACTIONS_*` environment variables) and redeploy locally. GitHub Actions cannot redeploy until it is allowed again |
+| Revoke CI access | `sudo tctl bots rm github-actions-ovh-setup` and `sudo tctl rm token/github-actions-ovh-setup`. Bootstrap with a local run if you want to restore it |
 | Change SSH port | Update `ansible_ssh_port` **and** the sshd/OVH port mapping for local/key-based access. The Actions workflow does not use native SSH; it always reaches the node through Teleport on `3022` |
 | Disable native SSH lockdown | Remove `ssh_control_allow_cidr`; the playbook deletes the sshd block and restarts SSH. This does not affect the Teleport bot |
 
@@ -498,9 +505,9 @@ remains; delete it with `tctl rm <kind>/<name>`.
 use it. Check the join token, bot and role on the VPS:
 
 ```bash
-sudo tctl get bot/github-actions-fifa
-sudo tctl get role/github-actions-fifa
-sudo tctl get token/github-actions-fifa
+sudo tctl get bot/github-actions-ovh-setup
+sudo tctl get role/github-actions-ovh-setup
+sudo tctl get token/github-actions-ovh-setup
 ```
 
 Then check that the token's `repository` matches the repo running the
@@ -511,7 +518,7 @@ bootstrap it with a local deploy.
 
 **`teleport-actions/auth` says the token/join method is invalid** — the join
 token resource is missing or was renamed. `TELEPORT_BOT_NAME` in GitHub must
-match the token name created by the playbook (`github-actions-fifa` by
+match the token name created by the playbook (`github-actions-ovh-setup` by
 default). Re-run the playbook locally, then retry the workflow.
 
 **`ssh: Could not resolve hostname` or ProxyCommand failures** — Ansible

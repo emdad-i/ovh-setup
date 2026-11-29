@@ -11,17 +11,19 @@
     teleport_admin_role: vps-admin
     teleport_developer_role: vps-developer
     github_developer_team: ""
+    teleport_bot_manager_role: bot-manager
+    github_bot_manager_team: bot-manager
 
     # Machine & Workload Identity bot for GitHub Actions. GitHub's OIDC token
     # is exchanged for a short-lived Teleport SSH certificate, so the workflow
     # needs no stored SSH private key.
-    teleport_bot_name: github-actions-fifa
-    teleport_bot_role: github-actions-fifa
+    teleport_bot_name: github-actions-ovh-setup
+    teleport_bot_role: github-actions-ovh-setup
     teleport_bot_logins:
       - ubuntu
     teleport_bot_max_session_ttl: 1h
     # Restrict the join token to one repository, branch and environment.
-    github_actions_repository: "{{ github_org }}/fifa"
+    github_actions_repository: ""
     github_actions_ref: refs/heads/main
     github_actions_environment: production
 
@@ -189,6 +191,22 @@
         label: "{{ item.name }}"
       register: create_roles
       changed_when: "'has been created' in create_roles.stdout or 'has been updated' in create_roles.stdout"
+
+    - name: Deploy the Bot manager role definition
+      ansible.builtin.template:
+        src: templates/teleport-bot-manager-role.yaml.j2
+        dest: "{{ teleport_bootstrap_dir }}/role-{{ teleport_bot_manager_role }}.yaml"
+        owner: root
+        group: root
+        mode: '0600'
+      when: github_bot_manager_team | default('') | length > 0
+
+    - name: Apply the Bot manager role
+      ansible.builtin.command:
+        cmd: "tctl create --force {{ teleport_bootstrap_dir }}/role-{{ teleport_bot_manager_role }}.yaml"
+      register: create_bot_manager_role
+      changed_when: "'has been created' in create_bot_manager_role.stdout or 'has been updated' in create_bot_manager_role.stdout"
+      when: github_bot_manager_team | default('') | length > 0
 
     # ---------------------------------------------------------------------
     # GitHub Actions bot (keyless CI via Machine & Workload Identity)

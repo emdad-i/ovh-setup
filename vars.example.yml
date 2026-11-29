@@ -25,6 +25,8 @@ github_org: "your-github-org"
 # setup, or a team you created (e.g. "vps-admins") if you prefer.
 github_admin_team: "vps-admins"
 # github_developer_team: "vps-devs"
+# GitHub org team with permission to manage Teleport Bots and join tokens.
+github_bot_manager_team: "bot-manager"
 
 # GitHub OAuth app credentials (Settings -> Developer settings -> OAuth Apps).
 github_oauth_client_id: ""
@@ -35,17 +37,16 @@ github_oauth_client_secret: ""
 # Teleport Machine & Workload Identity bot. No SSH private key is stored in
 # GitHub. The playbook creates the bot, its role and a GitHub join token.
 #
-# Owner/repository allowed to join. Defaults to "<github_org>/fifa". Set this
-# explicitly if the repository lives under a personal account rather than the
-# organization above.
-github_actions_repository: "your-github-owner/fifa"
+# Set the exact owner/repository allowed to join. Local bootstrap requires
+# this explicitly; Actions derives its repository from the running workflow.
+github_actions_repository: ""
 # Restrict joins to the deployment branch and (optionally) the environment.
 github_actions_ref: "refs/heads/main"
 github_actions_environment: "production"
 # Bot and role name. Keep these in sync with the workflow's TELEPORT_BOT_NAME
 # variable if you change them.
-# teleport_bot_name: "github-actions-fifa"
-# teleport_bot_role: "github-actions-fifa"
+# teleport_bot_name: "github-actions-ovh-setup"
+# teleport_bot_role: "github-actions-ovh-setup"
 # teleport_bot_logins:
 #   - ubuntu
 

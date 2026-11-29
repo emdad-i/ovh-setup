@@ -64,7 +64,7 @@ jobs:
           GH_ADMIN_TEAM: ${{ vars.GH_ADMIN_TEAM }}
           GH_OAUTH_CLIENT_ID: ${{ vars.GH_OAUTH_CLIENT_ID }}
           GH_OAUTH_CLIENT_SECRET: ${{ secrets.GH_OAUTH_CLIENT_SECRET }}
-          TELEPORT_BOT_NAME: ${{ vars.TELEPORT_BOT_NAME || 'github-actions-fifa' }}
+          TELEPORT_BOT_NAME: ${{ vars.TELEPORT_BOT_NAME || 'github-actions-ovh-setup' }}
         run: |
           set -euo pipefail
           missing=0
@@ -86,6 +86,7 @@ jobs:
           GH_ORG: ${{ vars.GH_ORG }}
           GH_ADMIN_TEAM: ${{ vars.GH_ADMIN_TEAM }}
           GH_DEVELOPER_TEAM: ${{ vars.GH_DEVELOPER_TEAM }}
+          GH_BOT_MANAGER_TEAM: ${{ vars.GH_BOT_MANAGER_TEAM || 'bot-manager' }}
           GH_OAUTH_CLIENT_ID: ${{ vars.GH_OAUTH_CLIENT_ID }}
           GH_OAUTH_CLIENT_SECRET: ${{ secrets.GH_OAUTH_CLIENT_SECRET }}
           SSH_CONTROL_ALLOW_CIDR: ${{ secrets.SSH_CONTROL_ALLOW_CIDR }}
@@ -95,7 +96,7 @@ jobs:
           CI_REPOSITORY: ${{ github.repository }}
           CI_REF: ${{ vars.GH_ACTIONS_REF || 'refs/heads/main' }}
           CI_ENVIRONMENT: ${{ vars.GH_ACTIONS_ENVIRONMENT || 'production' }}
-          TELEPORT_BOT_NAME: ${{ vars.TELEPORT_BOT_NAME || 'github-actions-fifa' }}
+          TELEPORT_BOT_NAME: ${{ vars.TELEPORT_BOT_NAME || 'github-actions-ovh-setup' }}
         run: |
           python3 - <<'PY'
           import os
@@ -132,6 +133,10 @@ jobs:
           if developer_team:
               vars_data["github_developer_team"] = developer_team
 
+          bot_manager_team = os.environ.get("GH_BOT_MANAGER_TEAM", "").strip()
+          if bot_manager_team:
+              vars_data["github_bot_manager_team"] = bot_manager_team
+
           allow_cidr = os.environ.get("SSH_CONTROL_ALLOW_CIDR", "").strip()
           if allow_cidr:
               vars_data["ssh_control_allow_cidr"] = allow_cidr
@@ -153,7 +158,7 @@ jobs:
         uses: teleport-actions/auth@v2
         with:
           proxy: ${{ vars.TELEPORT_DOMAIN }}:443
-          token: ${{ vars.TELEPORT_BOT_NAME || 'github-actions-fifa' }}
+          token: ${{ vars.TELEPORT_BOT_NAME || 'github-actions-ovh-setup' }}
           certificate-ttl: 30m
           anonymous-telemetry: 1
 
