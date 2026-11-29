@@ -267,7 +267,7 @@ The job targets the **`production`** environment
 - **Deployment branches** → `main` only.
 
 The playbook scopes the GitHub join token to this environment and to
-`refs/heads/main` (`GITHUB_ACTIONS_ENVIRONMENT` / `GITHUB_ACTIONS_REF`), so a
+`refs/heads/main` (`GH_ACTIONS_ENVIRONMENT` / `GH_ACTIONS_REF`), so a
 run outside the protected environment cannot obtain credentials even if it
 somehow gets the token name. The token name itself is not a secret: GitHub
 proves the run's identity with its OIDC token.
@@ -288,15 +288,15 @@ Settings → Environments → `production` → **Environment variables**:
 | Variable | Required | Example |
 | --- | --- | --- |
 | `TELEPORT_DOMAIN` | yes | `vps.example.com` |
-| `GITHUB_ORG` | yes | `my-org` |
-| `GITHUB_ADMIN_TEAM` | yes | `owners` (or a team you created) |
-| `GITHUB_OAUTH_CLIENT_ID` | yes | `Ov23li...` (public by design) |
+| `GH_ORG` | yes | `my-org` |
+| `GH_ADMIN_TEAM` | yes | `owners` (or a team you created) |
+| `GH_OAUTH_CLIENT_ID` | yes | `Ov23li...` (public by design) |
 | `VPS_USER` | no | `ubuntu` (default); must be in the bot role's logins |
 | `TELEPORT_ACME_EMAIL` | no | defaults to `admin@<domain>` — set a real address, since that mailbox may not exist |
-| `GITHUB_DEVELOPER_TEAM` | no | `vps-devs` |
+| `GH_DEVELOPER_TEAM` | no | `vps-devs` |
 | `TELEPORT_BOT_NAME` | no | `github-actions-fifa` (default) |
-| `GITHUB_ACTIONS_REF` | no | `refs/heads/main` (default) |
-| `GITHUB_ACTIONS_ENVIRONMENT` | no | `production` (default) |
+| `GH_ACTIONS_REF` | no | `refs/heads/main` (default) |
+| `GH_ACTIONS_ENVIRONMENT` | no | `production` (default) |
 
 `TELEPORT_DOMAIN` is the public proxy address, the Teleport cluster name, and
 the node name registered by `teleport.yaml` in this all-in-one setup. The
@@ -309,7 +309,7 @@ Settings → Environments → `production` → **Environment secrets**:
 
 | Secret | Required | Notes |
 | --- | --- | --- |
-| `GITHUB_OAUTH_CLIENT_SECRET` | yes | OAuth app client secret |
+| `GH_OAUTH_CLIENT_SECRET` | yes | OAuth app client secret |
 | `SSH_CONTROL_ALLOW_CIDR` | no | `203.0.113.10/32`; kept secret so your IP isn't published |
 
 There is **no deploy SSH key**. The workflow's `permissions: id-token: write`
@@ -321,12 +321,12 @@ certificate valid for 30 minutes.
 ```bash
 # non-sensitive configuration
 gh variable set TELEPORT_DOMAIN --env production --body "vps.example.com"
-gh variable set GITHUB_ORG --env production --body "my-org"
-gh variable set GITHUB_ADMIN_TEAM --env production --body "owners"
-gh variable set GITHUB_OAUTH_CLIENT_ID --env production --body "Ov23li..."
+gh variable set GH_ORG --env production --body "my-org"
+gh variable set GH_ADMIN_TEAM --env production --body "owners"
+gh variable set GH_OAUTH_CLIENT_ID --env production --body "Ov23li..."
 
 # secrets (prompted, never on the command line)
-gh secret set GITHUB_OAUTH_CLIENT_SECRET --env production
+gh secret set GH_OAUTH_CLIENT_SECRET --env production
 ```
 
 ### Bootstrap the bot first
@@ -445,7 +445,7 @@ Open the printed URL to set a password and MFA.
 | Task | How |
 | --- | --- |
 | Change domain | Update `teleport_domain_or_ip` / `TELEPORT_DOMAIN`, `inventory.ini`, DNS, and the OAuth callback URL, then redeploy |
-| Add a developer team | Set `github_developer_team` / `GITHUB_DEVELOPER_TEAM`, add members, redeploy |
+| Add a developer team | Set `github_developer_team` / `GH_DEVELOPER_TEAM`, add members, redeploy |
 | Add another admin | Invite them to the org and to `github_admin_team` (`owners` or your own team). No redeploy needed — teams are read from GitHub at login |
 | Rotate the OAuth secret | Generate a new secret in the OAuth app, update the GitHub secret **and** local `vars.yml`, redeploy |
 | Pin Teleport | Set `teleport_version` locally, or pass the `teleport_version` workflow input |

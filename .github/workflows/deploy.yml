@@ -60,16 +60,16 @@ jobs:
       - name: Check required configuration
         env:
           TELEPORT_DOMAIN: ${{ vars.TELEPORT_DOMAIN }}
-          GITHUB_ORG: ${{ vars.GITHUB_ORG }}
-          GITHUB_ADMIN_TEAM: ${{ vars.GITHUB_ADMIN_TEAM }}
-          GITHUB_OAUTH_CLIENT_ID: ${{ vars.GITHUB_OAUTH_CLIENT_ID }}
-          GITHUB_OAUTH_CLIENT_SECRET: ${{ secrets.GITHUB_OAUTH_CLIENT_SECRET }}
+          GH_ORG: ${{ vars.GH_ORG }}
+          GH_ADMIN_TEAM: ${{ vars.GH_ADMIN_TEAM }}
+          GH_OAUTH_CLIENT_ID: ${{ vars.GH_OAUTH_CLIENT_ID }}
+          GH_OAUTH_CLIENT_SECRET: ${{ secrets.GH_OAUTH_CLIENT_SECRET }}
           TELEPORT_BOT_NAME: ${{ vars.TELEPORT_BOT_NAME || 'github-actions-fifa' }}
         run: |
           set -euo pipefail
           missing=0
-          for name in TELEPORT_DOMAIN GITHUB_ORG GITHUB_ADMIN_TEAM \
-                      GITHUB_OAUTH_CLIENT_ID GITHUB_OAUTH_CLIENT_SECRET \
+          for name in TELEPORT_DOMAIN GH_ORG GH_ADMIN_TEAM \
+                      GH_OAUTH_CLIENT_ID GH_OAUTH_CLIENT_SECRET \
                       TELEPORT_BOT_NAME; do
             if [ -z "${!name:-}" ]; then
               echo "::error::Missing configuration value: ${name}"
@@ -83,18 +83,18 @@ jobs:
           TELEPORT_DOMAIN: ${{ vars.TELEPORT_DOMAIN }}
           TELEPORT_ACME_EMAIL: ${{ vars.TELEPORT_ACME_EMAIL }}
           VPS_USER: ${{ vars.VPS_USER }}
-          GITHUB_ORG: ${{ vars.GITHUB_ORG }}
-          GITHUB_ADMIN_TEAM: ${{ vars.GITHUB_ADMIN_TEAM }}
-          GITHUB_DEVELOPER_TEAM: ${{ vars.GITHUB_DEVELOPER_TEAM }}
-          GITHUB_OAUTH_CLIENT_ID: ${{ vars.GITHUB_OAUTH_CLIENT_ID }}
-          GITHUB_OAUTH_CLIENT_SECRET: ${{ secrets.GITHUB_OAUTH_CLIENT_SECRET }}
+          GH_ORG: ${{ vars.GH_ORG }}
+          GH_ADMIN_TEAM: ${{ vars.GH_ADMIN_TEAM }}
+          GH_DEVELOPER_TEAM: ${{ vars.GH_DEVELOPER_TEAM }}
+          GH_OAUTH_CLIENT_ID: ${{ vars.GH_OAUTH_CLIENT_ID }}
+          GH_OAUTH_CLIENT_SECRET: ${{ secrets.GH_OAUTH_CLIENT_SECRET }}
           SSH_CONTROL_ALLOW_CIDR: ${{ secrets.SSH_CONTROL_ALLOW_CIDR }}
           # The repository and protected environment running this workflow.
           # The join token is scoped to these values, so no static credential
           # needs to be generated or stored.
-          GITHUB_ACTIONS_REPOSITORY: ${{ github.repository }}
-          GITHUB_ACTIONS_REF: ${{ vars.GITHUB_ACTIONS_REF || 'refs/heads/main' }}
-          GITHUB_ACTIONS_ENVIRONMENT: ${{ vars.GITHUB_ACTIONS_ENVIRONMENT || 'production' }}
+          CI_REPOSITORY: ${{ github.repository }}
+          CI_REF: ${{ vars.GH_ACTIONS_REF || 'refs/heads/main' }}
+          CI_ENVIRONMENT: ${{ vars.GH_ACTIONS_ENVIRONMENT || 'production' }}
           TELEPORT_BOT_NAME: ${{ vars.TELEPORT_BOT_NAME || 'github-actions-fifa' }}
         run: |
           python3 - <<'PY'
@@ -116,19 +116,19 @@ jobs:
               "teleport_domain_or_ip": domain,
               "teleport_acme_email": os.environ.get("TELEPORT_ACME_EMAIL", "").strip()
               or f"admin@{domain}",
-              "github_org": required("GITHUB_ORG"),
-              "github_admin_team": required("GITHUB_ADMIN_TEAM"),
-              "github_oauth_client_id": required("GITHUB_OAUTH_CLIENT_ID"),
-              "github_oauth_client_secret": required("GITHUB_OAUTH_CLIENT_SECRET"),
-              "github_actions_repository": required("GITHUB_ACTIONS_REPOSITORY"),
-              "github_actions_ref": required("GITHUB_ACTIONS_REF"),
-              "github_actions_environment": required("GITHUB_ACTIONS_ENVIRONMENT"),
+              "github_org": required("GH_ORG"),
+              "github_admin_team": required("GH_ADMIN_TEAM"),
+              "github_oauth_client_id": required("GH_OAUTH_CLIENT_ID"),
+              "github_oauth_client_secret": required("GH_OAUTH_CLIENT_SECRET"),
+              "github_actions_repository": required("CI_REPOSITORY"),
+              "github_actions_ref": required("CI_REF"),
+              "github_actions_environment": required("CI_ENVIRONMENT"),
               "teleport_bot_name": bot_name,
               "teleport_bot_role": bot_name,
               "teleport_bot_logins": [vps_user],
           }
 
-          developer_team = os.environ.get("GITHUB_DEVELOPER_TEAM", "").strip()
+          developer_team = os.environ.get("GH_DEVELOPER_TEAM", "").strip()
           if developer_team:
               vars_data["github_developer_team"] = developer_team
 
