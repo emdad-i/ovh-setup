@@ -37,7 +37,7 @@ Substitute your own domain/port throughout if you fork this repo.
   on one host, and Let's Encrypt ACME on port 443.
 - Creates Teleport roles for SSH access (`vps-admin`, `vps-developer`) and
   Bot management (`bot-manager`). The Bot manager role can manage Teleport
-  Bots and join tokens but grants no SSH logins.
+  Bots, their roles and join tokens but grants no SSH logins.
 - Creates a Machine & Workload Identity bot (`github-actions-ovh-setup`), a role
   restricted to the `role: vps` node and the `ubuntu` login, and a GitHub
   join token limited to one repository, branch and environment. GitHub Actions
@@ -123,7 +123,7 @@ paid plan is involved.
    have to create a team at all. If you prefer an explicit name, create a team
    such as `vps-admins` and add yourself to it.
 3. Create a `bot-manager` team and add the people who should manage Teleport
-   Bots and join tokens in the Web UI.
+   Bots, roles and join tokens in the Web UI.
 4. Only if you later want non-root SSH users: create another team (e.g.
    `vps-devs`) and set it as `github_developer_team`.
 
@@ -136,7 +136,7 @@ The playbook creates these roles:
 | --- | --- | --- |
 | `vps-admin` | `github_admin_team` (often `owners`) | `root`, `ubuntu` |
 | `vps-developer` | `github_developer_team` (optional) | `ubuntu` |
-| `bot-manager` | `github_bot_manager_team` (`bot-manager`) | none; manages Bots and join tokens |
+| `bot-manager` | `github_bot_manager_team` (`bot-manager`) | none; manages roles, Bots and join tokens |
 
 Anyone in the admin team can become `root`. With `owners` that is just you
 (plus any co-owner you add), which is what you want on a personal VPS.
@@ -198,7 +198,7 @@ Required, or defaulted by the playbook:
 | `teleport_acme_email` | `you@example.com` | ACME/Let's Encrypt contact address; use a real mailbox (unrelated to login) |
 | `github_org` | `my-org` | org slug; a one-person org is fine |
 | `github_admin_team` | `owners` | team slug; `owners` exists in every org |
-| `github_bot_manager_team` | `bot-manager` | org team mapped to Teleport Bot/token management permissions |
+| `github_bot_manager_team` | `bot-manager` | org team mapped to Teleport role, Bot and join-token management permissions |
 | `github_oauth_client_id` | `Ov23li...` | public value |
 | `github_oauth_client_secret` | `...` | **secret** |
 | `github_actions_repository` | `owner/repository` | Required for local bootstrap; exact owner/repo allowed to use the deploy bot. Actions derives this from the running repository. |
@@ -479,6 +479,18 @@ curl -sS https://vps.example.com/webapi/ping
 auth service. `tctl` reads `/etc/teleport.yaml` automatically; the correct
 override variable is `TELEPORT_CONFIG_FILE` (not `TELEPORT_CONFIG`).
 
+**Teleport UI says "Insufficient permissions" when creating a Bot** — the
+`bot-manager` role must be able to manage roles as well as Bots and join
+tokens. Redeploy the playbook to update the role, then log out and back in so
+the updated permissions take effect:
+
+```bash
+sudo tctl get role/bot-manager
+```
+
+Bot creation also creates and manages the Bot's Teleport role. Treat
+membership in the mapped `bot-manager` GitHub team as privileged access.
+
 **GitHub login has no roles / says "no teams"** — Teleport can only read teams
 from an **organization**, so a personal account that belongs to no org cannot
 log in through the GitHub connector, no matter how the connector is configured.
@@ -586,6 +598,7 @@ The repo ships an OpenCode configuration in `.opencode/`:
 | `requirements.txt` | `ansible>=12,<13` for local and CI installs |
 | `templates/teleport.yaml.j2` | Teleport services, proxy on 443, ACME |
 | `templates/teleport-role.yaml.j2` | Teleport RBAC role template |
+| `templates/teleport-bot-manager-role.yaml.j2` | Teleport role, Bot and join-token management role |
 | `templates/teleport-bot.yaml.j2` | Machine & Workload Identity bot for GitHub Actions |
 | `templates/teleport-bot-role.yaml.j2` | Bot role: `ubuntu` login, `role: vps` node only |
 | `templates/github-actions-token.yaml.j2` | GitHub OIDC join token scoped to repo/ref/environment |

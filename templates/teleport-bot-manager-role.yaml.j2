@@ -5,6 +5,8 @@ metadata:
 spec:
   allow:
     rules:
+      - resources: ["role"]
+        verbs: ["list", "read", "create", "update", "delete"]
       - resources: ["bot"]
         verbs: ["list", "read", "create", "update", "delete"]
       - resources: ["token"]
