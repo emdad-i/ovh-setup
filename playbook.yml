@@ -12,6 +12,19 @@
     teleport_developer_role: vps-developer
     github_developer_team: ""
 
+    # Machine & Workload Identity bot for GitHub Actions. GitHub's OIDC token
+    # is exchanged for a short-lived Teleport SSH certificate, so the workflow
+    # needs no stored SSH private key.
+    teleport_bot_name: github-actions-fifa
+    teleport_bot_role: github-actions-fifa
+    teleport_bot_logins:
+      - ubuntu
+    teleport_bot_max_session_ttl: 1h
+    # Restrict the join token to one repository, branch and environment.
+    github_actions_repository: "{{ github_org }}/fifa"
+    github_actions_ref: refs/heads/main
+    github_actions_environment: production
+
     # Teleport roles created by this playbook. Static logins are required
     # because GitHub team membership only maps to roles, never to OS logins.
     teleport_roles:
@@ -24,6 +37,7 @@
           - ubuntu
 
     # SSH port is overridable from vars.yml / CI without touching inventory.ini.
+    ansible_host: "{{ teleport_domain_or_ip }}"
     ansible_port: "{{ ansible_ssh_port | default(22) }}"
 
   tasks:
@@ -38,9 +52,11 @@
           - github_admin_team is defined and github_admin_team | length > 0
           - github_oauth_client_id is defined and github_oauth_client_id | length > 0
           - github_oauth_client_secret is defined and github_oauth_client_secret | length > 0
+          - github_actions_repository is defined and github_actions_repository | length > 0
+          - "'/' in github_actions_repository"
         fail_msg: >-
           Missing variables. Copy vars.example.yml to vars.yml and fill it in,
-          or set the GitHub Actions secrets listed in the README.
+          or set the GitHub Actions variables and secrets listed in the README.
 
     - name: Reset the bootstrap temp directory
       ansible.builtin.file:
@@ -173,6 +189,52 @@
         label: "{{ item.name }}"
       register: create_roles
       changed_when: "'has been created' in create_roles.stdout or 'has been updated' in create_roles.stdout"
+
+    # ---------------------------------------------------------------------
+    # GitHub Actions bot (keyless CI via Machine & Workload Identity)
+    # ---------------------------------------------------------------------
+
+    - name: Deploy the GitHub Actions bot role definition
+      ansible.builtin.template:
+        src: templates/teleport-bot-role.yaml.j2
+        dest: "{{ teleport_bootstrap_dir }}/role-{{ teleport_bot_role }}.yaml"
+        owner: root
+        group: root
+        mode: '0600'
+
+    - name: Apply the GitHub Actions bot role
+      ansible.builtin.command:
+        cmd: "tctl create --force {{ teleport_bootstrap_dir }}/role-{{ teleport_bot_role }}.yaml"
+      register: create_bot_role
+      changed_when: "'has been created' in create_bot_role.stdout or 'has been updated' in create_bot_role.stdout"
+
+    - name: Deploy the GitHub Actions bot definition
+      ansible.builtin.template:
+        src: templates/teleport-bot.yaml.j2
+        dest: "{{ teleport_bootstrap_dir }}/bot-{{ teleport_bot_name }}.yaml"
+        owner: root
+        group: root
+        mode: '0600'
+
+    - name: Apply the GitHub Actions bot
+      ansible.builtin.command:
+        cmd: "tctl create --force {{ teleport_bootstrap_dir }}/bot-{{ teleport_bot_name }}.yaml"
+      register: create_bot
+      changed_when: "'has been created' in create_bot.stdout or 'has been updated' in create_bot.stdout"
+
+    - name: Deploy the GitHub Actions join token definition
+      ansible.builtin.template:
+        src: templates/github-actions-token.yaml.j2
+        dest: "{{ teleport_bootstrap_dir }}/token-{{ teleport_bot_name }}.yaml"
+        owner: root
+        group: root
+        mode: '0600'
+
+    - name: Apply the GitHub Actions join token
+      ansible.builtin.command:
+        cmd: "tctl create --force {{ teleport_bootstrap_dir }}/token-{{ teleport_bot_name }}.yaml"
+      register: create_bot_token
+      changed_when: "'has been created' in create_bot_token.stdout or 'has been updated' in create_bot_token.stdout"
 
     - name: Deploy GitHub connector definition to a temporary file
       ansible.builtin.template:

@@ -15,6 +15,9 @@ on:
 
 permissions:
   contents: read
+  # Required for the GitHub Actions OIDC token that tbot exchanges for
+  # short-lived Teleport credentials. No SSH private key is stored.
+  id-token: write
 
 concurrency:
   group: deploy-teleport
@@ -32,6 +35,9 @@ jobs:
     #   - Required reviewers (you) so every deploy needs approval
     #   - Deployment branches: main only
     # GitHub creates the environment on first use if it does not exist.
+    #
+    # The join token created by the playbook is restricted to this same
+    # environment and ref, so a run outside them cannot authenticate.
     environment: production
 
     steps:
@@ -53,19 +59,18 @@ jobs:
 
       - name: Check required configuration
         env:
-          VPS_HOST: ${{ vars.VPS_HOST }}
           TELEPORT_DOMAIN: ${{ vars.TELEPORT_DOMAIN }}
           GITHUB_ORG: ${{ vars.GITHUB_ORG }}
           GITHUB_ADMIN_TEAM: ${{ vars.GITHUB_ADMIN_TEAM }}
           GITHUB_OAUTH_CLIENT_ID: ${{ vars.GITHUB_OAUTH_CLIENT_ID }}
-          VPS_SSH_PRIVATE_KEY: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
           GITHUB_OAUTH_CLIENT_SECRET: ${{ secrets.GITHUB_OAUTH_CLIENT_SECRET }}
+          TELEPORT_BOT_NAME: ${{ vars.TELEPORT_BOT_NAME || 'github-actions-fifa' }}
         run: |
           set -euo pipefail
           missing=0
-          for name in VPS_HOST TELEPORT_DOMAIN GITHUB_ORG GITHUB_ADMIN_TEAM \
-                      GITHUB_OAUTH_CLIENT_ID VPS_SSH_PRIVATE_KEY \
-                      GITHUB_OAUTH_CLIENT_SECRET; do
+          for name in TELEPORT_DOMAIN GITHUB_ORG GITHUB_ADMIN_TEAM \
+                      GITHUB_OAUTH_CLIENT_ID GITHUB_OAUTH_CLIENT_SECRET \
+                      TELEPORT_BOT_NAME; do
             if [ -z "${!name:-}" ]; then
               echo "::error::Missing configuration value: ${name}"
               missing=1
@@ -73,30 +78,24 @@ jobs:
           done
           exit "$missing"
 
-      - name: Configure SSH
-        env:
-          VPS_SSH_PRIVATE_KEY: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
-          VPS_HOST: ${{ vars.VPS_HOST }}
-          VPS_SSH_PORT: ${{ vars.VPS_SSH_PORT }}
-        run: |
-          set -euo pipefail
-          port="${VPS_SSH_PORT:-22}"
-          install -d -m 700 "$HOME/.ssh"
-          printf '%s\n' "$VPS_SSH_PRIVATE_KEY" > "$HOME/.ssh/deploy_key"
-          chmod 600 "$HOME/.ssh/deploy_key"
-          ssh-keyscan -p "$port" -H "$VPS_HOST" >> "$HOME/.ssh/known_hosts"
-
       - name: Render CI variables
         env:
           TELEPORT_DOMAIN: ${{ vars.TELEPORT_DOMAIN }}
           TELEPORT_ACME_EMAIL: ${{ vars.TELEPORT_ACME_EMAIL }}
-          VPS_SSH_PORT: ${{ vars.VPS_SSH_PORT }}
+          VPS_USER: ${{ vars.VPS_USER }}
           GITHUB_ORG: ${{ vars.GITHUB_ORG }}
           GITHUB_ADMIN_TEAM: ${{ vars.GITHUB_ADMIN_TEAM }}
           GITHUB_DEVELOPER_TEAM: ${{ vars.GITHUB_DEVELOPER_TEAM }}
           GITHUB_OAUTH_CLIENT_ID: ${{ vars.GITHUB_OAUTH_CLIENT_ID }}
           GITHUB_OAUTH_CLIENT_SECRET: ${{ secrets.GITHUB_OAUTH_CLIENT_SECRET }}
           SSH_CONTROL_ALLOW_CIDR: ${{ secrets.SSH_CONTROL_ALLOW_CIDR }}
+          # The repository and protected environment running this workflow.
+          # The join token is scoped to these values, so no static credential
+          # needs to be generated or stored.
+          GITHUB_ACTIONS_REPOSITORY: ${{ github.repository }}
+          GITHUB_ACTIONS_REF: ${{ vars.GITHUB_ACTIONS_REF || 'refs/heads/main' }}
+          GITHUB_ACTIONS_ENVIRONMENT: ${{ vars.GITHUB_ACTIONS_ENVIRONMENT || 'production' }}
+          TELEPORT_BOT_NAME: ${{ vars.TELEPORT_BOT_NAME || 'github-actions-fifa' }}
         run: |
           python3 - <<'PY'
           import os
@@ -111,15 +110,22 @@ jobs:
 
 
           domain = required("TELEPORT_DOMAIN")
+          vps_user = os.environ.get("VPS_USER", "").strip() or "ubuntu"
+          bot_name = required("TELEPORT_BOT_NAME")
           vars_data = {
               "teleport_domain_or_ip": domain,
               "teleport_acme_email": os.environ.get("TELEPORT_ACME_EMAIL", "").strip()
               or f"admin@{domain}",
-              "ansible_ssh_port": int(os.environ.get("VPS_SSH_PORT", "22").strip() or 22),
               "github_org": required("GITHUB_ORG"),
               "github_admin_team": required("GITHUB_ADMIN_TEAM"),
               "github_oauth_client_id": required("GITHUB_OAUTH_CLIENT_ID"),
               "github_oauth_client_secret": required("GITHUB_OAUTH_CLIENT_SECRET"),
+              "github_actions_repository": required("GITHUB_ACTIONS_REPOSITORY"),
+              "github_actions_ref": required("GITHUB_ACTIONS_REF"),
+              "github_actions_environment": required("GITHUB_ACTIONS_ENVIRONMENT"),
+              "teleport_bot_name": bot_name,
+              "teleport_bot_role": bot_name,
+              "teleport_bot_logins": [vps_user],
           }
 
           developer_team = os.environ.get("GITHUB_DEVELOPER_TEAM", "").strip()
@@ -136,23 +142,57 @@ jobs:
           print("Rendered vars.ci.yml")
           PY
 
+      - name: Install Teleport clients
+        uses: teleport-actions/setup@v2
+        with:
+          version: auto
+          proxy: ${{ vars.TELEPORT_DOMAIN }}:443
+
+      - name: Authenticate with GitHub OIDC
+        id: auth
+        uses: teleport-actions/auth@v2
+        with:
+          proxy: ${{ vars.TELEPORT_DOMAIN }}:443
+          token: ${{ vars.TELEPORT_BOT_NAME || 'github-actions-fifa' }}
+          certificate-ttl: 30m
+          anonymous-telemetry: 1
+
+      - name: Verify Teleport access
+        env:
+          VPS_USER: ${{ vars.VPS_USER }}
+          TELEPORT_DOMAIN: ${{ vars.TELEPORT_DOMAIN }}
+        run: |
+          set -euo pipefail
+          tsh -i "${{ steps.auth.outputs.identity-file }}" \
+              --proxy="${TELEPORT_DOMAIN}:443" ls
+          # tbot's ssh_config routes to <node>.<cluster>. The playbook registers
+          # the node and cluster under the same domain name.
+          ssh -F "${{ steps.auth.outputs.ssh-config }}" \
+              -o BatchMode=yes \
+              "${VPS_USER:-ubuntu}@${TELEPORT_DOMAIN}.${TELEPORT_DOMAIN}" true
+
       - name: Run playbook
         env:
-          VPS_HOST: ${{ vars.VPS_HOST }}
           VPS_USER: ${{ vars.VPS_USER }}
-          VPS_SSH_PORT: ${{ vars.VPS_SSH_PORT }}
+          TELEPORT_DOMAIN: ${{ vars.TELEPORT_DOMAIN }}
           CHECK_MODE: ${{ inputs.check_mode }}
           TELEPORT_VERSION: ${{ inputs.teleport_version }}
+          # Ansible uses the OpenSSH config generated by tbot: it contains the
+          # short-lived key/certificate, the proxy command and the host CA,
+          # and routes to <node>.<cluster> on port 3022.
+          ANSIBLE_SSH_COMMON_ARGS: "-F ${{ steps.auth.outputs.ssh-config }}"
+          # ansible.cfg disables host key checking, which would make Ansible
+          # override the generated known_hosts with /dev/null. Re-enable it so
+          # the node certificate is verified against the Teleport host CA.
           ANSIBLE_HOST_KEY_CHECKING: "True"
         run: |
           set -euo pipefail
           args=(
             playbook.yml
             -e @vars.ci.yml
-            -e "ansible_host=$VPS_HOST"
+            -e "ansible_host=${TELEPORT_DOMAIN}.${TELEPORT_DOMAIN}"
             -e "ansible_user=${VPS_USER:-ubuntu}"
-            -e "ansible_ssh_port=${VPS_SSH_PORT:-22}"
-            -e "ansible_ssh_private_key_file=$HOME/.ssh/deploy_key"
+            -e "ansible_port=3022"
           )
           if [ -n "${TELEPORT_VERSION:-}" ]; then
             args+=(-e "teleport_version=$TELEPORT_VERSION")

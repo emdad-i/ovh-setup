@@ -30,8 +30,28 @@ github_admin_team: "vps-admins"
 github_oauth_client_id: ""
 github_oauth_client_secret: ""
 
+# --- GitHub Actions bot (keyless CI) ------------------------------------
+# The deploy workflow authenticates with GitHub's OIDC token through a
+# Teleport Machine & Workload Identity bot. No SSH private key is stored in
+# GitHub. The playbook creates the bot, its role and a GitHub join token.
+#
+# Owner/repository allowed to join. Defaults to "<github_org>/fifa". Set this
+# explicitly if the repository lives under a personal account rather than the
+# organization above.
+github_actions_repository: "your-github-owner/fifa"
+# Restrict joins to the deployment branch and (optionally) the environment.
+github_actions_ref: "refs/heads/main"
+github_actions_environment: "production"
+# Bot and role name. Keep these in sync with the workflow's TELEPORT_BOT_NAME
+# variable if you change them.
+# teleport_bot_name: "github-actions-fifa"
+# teleport_bot_role: "github-actions-fifa"
+# teleport_bot_logins:
+#   - ubuntu
+
 # --- Optional hardening -------------------------------------------------
 # Only allow native SSH authentication from this CIDR. Teleport access is
-# unaffected. NOTE: if you deploy from GitHub Actions, the runner IP is not
-# in this range and the workflow will stop being able to connect.
+# unaffected: human `tsh` sessions and the GitHub Actions bot reach the VPS
+# through Teleport's SSH service, not native sshd. Keep at least one allowed
+# address for break-glass access.
 # ssh_control_allow_cidr: "203.0.113.10/32"

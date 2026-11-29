@@ -1,0 +1,19 @@
+kind: token
+version: v2
+metadata:
+  # For the GitHub join method the token name is not a secret: tbot proves its
+  # identity with the GitHub Actions OIDC token instead.
+  name: "{{ teleport_bot_name }}"
+spec:
+  roles: [Bot]
+  join_method: github
+  bot_name: "{{ teleport_bot_name }}"
+  github:
+    allow:
+      - repository: "{{ github_actions_repository }}"
+{% if github_actions_ref | default('') | length > 0 %}
+        ref: "{{ github_actions_ref }}"
+{% endif %}
+{% if github_actions_environment | default('') | length > 0 %}
+        environment: "{{ github_actions_environment }}"
+{% endif %}

@@ -8,7 +8,13 @@ approval-gated GitHub Actions workflow**.
 ```
 you ──(GitHub OAuth)──> Teleport proxy :443 ──> VPS ssh_service :3022
                                   (root / ubuntu logins)
+
+GitHub Actions ──(GitHub OIDC)──> Teleport bot ──(short-lived cert)──> VPS
 ```
+
+Deploys are keyless: the workflow exchanges GitHub's OIDC token for a
+short-lived Teleport SSH certificate belonging to a bot scoped to the `fifa`
+repository. No long-lived SSH private key is stored in GitHub.
 
 ## Example deployment
 
@@ -31,8 +37,14 @@ Substitute your own domain/port throughout if you fork this repo.
   on one host, and Let's Encrypt ACME on port 443.
 - Creates two Teleport roles (`vps-admin`, `vps-developer`) with static
   `root`/`ubuntu` logins.
-- Applies roles and the GitHub OAuth connector with `tctl create --force`, so
-  redeploys overwrite them instead of failing with `already exists`.
+- Creates a Machine & Workload Identity bot (`github-actions-fifa`), a role
+  restricted to the `role: vps` node and the `ubuntu` login, and a GitHub
+  join token limited to one repository, branch and environment. GitHub Actions
+  authenticates with OIDC and receives a short-lived certificate; there is no
+  SSH private key in GitHub.
+- Applies the RBAC roles, bot, join token and GitHub OAuth connector with
+  `tctl create --force`, so redeploys overwrite them instead of failing with
+  `already exists`.
 - Stages the connector in a root-only `/tmp/teleport-bootstrap` directory
   (mode `0700`), disables diff output for it, and deletes the whole directory
   at the end — that is where the OAuth client secret lives on disk.
@@ -58,9 +70,11 @@ only thing keeping `3022`/`3025` private. This playbook configures no
 firewall — open `443` and block `3022`/`3025` in `ufw` or the OVH firewall
 yourself.
 
-`ansible_ssh_port` / `VPS_SSH_PORT` only tell Ansible where to connect. The
-playbook never edits sshd's `Port`, so `2222` must already be listening on
-the VPS (or mapped to `22` by your provider).
+`ansible_ssh_port` only affects local key-based Ansible runs. The playbook
+never edits sshd's `Port`, so `2222` must already be listening on the VPS (or
+mapped to `22` by your provider). GitHub Actions does not use this port: it
+runs Ansible through the OpenSSH config generated for its bot to Teleport's
+SSH service on `3022`.
 
 ## Prerequisites
 
@@ -70,13 +84,17 @@ the VPS (or mapped to `22` by your provider).
 3. **Inbound TCP 443 open** in the OVH firewall / `ufw`, with
    `3022`/`3025` blocked (see above).
 4. The SSH port used by Ansible (default `22`) reachable from your control
-   host and, if you deploy from Actions, from GitHub's runners.
+   host. GitHub Actions does **not** connect over native SSH: it reaches the
+   VPS through the Teleport proxy on `443`, using a short-lived bot
+   certificate, so no inbound SSH access from GitHub runners is required.
 5. A **free GitHub organization** that you own. Teleport's GitHub connector can
    only map org teams, so a bare personal account cannot log in — but a
    one-person org can, and you stay its only member (see Step 1).
 6. For local deploys, **Python 3.11+** and `uv` on the control host. The
    Actions workflow uses Python 3.12 and installs `ansible>=12,<13` from
-   `requirements.txt`.
+   `requirements.txt`. Teleport 16 or newer is required for
+   `teleport-actions/auth@v2`; the playbook installs the latest release by
+   default.
 
 ## Quick start
 
@@ -168,7 +186,7 @@ cp vars.example.yml vars.yml
 $EDITOR vars.yml
 ```
 
-Required:
+Required, or defaulted by the playbook:
 
 | Variable | Example | Notes |
 | --- | --- | --- |
@@ -178,15 +196,19 @@ Required:
 | `github_admin_team` | `owners` | team slug; `owners` exists in every org |
 | `github_oauth_client_id` | `Ov23li...` | public value |
 | `github_oauth_client_secret` | `...` | **secret** |
+| `github_actions_repository` | `my-org/fifa` | owner/repo allowed to use the deploy bot; defaults to `<github_org>/fifa` |
 
 Optional: `ansible_ssh_port` (default `22`), `github_developer_team`,
-`ssh_control_allow_cidr`, `ansible_ssh_private_key_file`, `teleport_version`.
+`ssh_control_allow_cidr`, `ansible_ssh_private_key_file`, `teleport_version`,
+`github_actions_ref` (default `refs/heads/main`),
+`github_actions_environment` (default `production`), `teleport_bot_name`,
+`teleport_bot_role` and `teleport_bot_logins`.
 
 `vars.yml` is gitignored and must never be committed. Local runs load it with
-`-e @vars.yml`; the target host still comes from `inventory.ini`, which is
-hardcoded to `vps.example.com` — change it (or pass `-i`) when you fork
-this repo. The Actions workflow overrides host, user and port with `-e`, so
-`inventory.ini` does not matter there.
+`-e @vars.yml`; the tracked `inventory.ini` uses a generic `teleport` alias,
+and the playbook connects to the hostname in `teleport_domain_or_ip`. The
+Actions workflow overrides host, user and port with `-e`, so `inventory.ini`
+does not matter there.
 
 ## Step 4 — Deploy locally
 
@@ -203,14 +225,20 @@ bash scripts/local-test.sh --check --diff
 ```
 
 `ansible.cfg` sets `host_key_checking = False` and enables SSH pipelining, so
-local deploys do not verify the VPS host key. The Actions workflow re-enables
-checking with `ANSIBLE_HOST_KEY_CHECKING=True` after pinning the key via
-`ssh-keyscan`; consider passing the same env var locally if you want that
-protection.
+local deploys do not verify the VPS host key.
+
+**This local run also bootstraps the CI bot.** If you are adopting keyless
+deploys on an existing VPS, run the playbook once with SSH key access (or run
+the `tctl` commands manually on the host) so the `github-actions-fifa` bot,
+role and join token exist. Set `github_actions_repository` first (or let it
+default to `<github_org>/fifa`), because the token is scoped to that
+repository. Only then can the Actions workflow authenticate. Once it succeeds,
+the SSH key is no longer used by CI and can be removed from GitHub and from
+`authorized_keys`.
 
 In `--check` mode the `tctl create --force` tasks are skipped (package and
 config changes are still reported), so a clean dry run does not prove the
-roles or connector would apply.
+roles, bot or connector would apply.
 
 Verify on the VPS:
 
@@ -218,6 +246,9 @@ Verify on the VPS:
 sudo systemctl status teleport --no-pager
 sudo tctl status
 sudo tctl get github/github
+sudo tctl get bot/github-actions-fifa
+sudo tctl get role/github-actions-fifa
+sudo tctl get token/github-actions-fifa
 curl -sS https://vps.example.com/webapi/ping
 ```
 
@@ -235,6 +266,12 @@ The job targets the **`production`** environment
 - **Required reviewers** → every deploy waits for your approval.
 - **Deployment branches** → `main` only.
 
+The playbook scopes the GitHub join token to this environment and to
+`refs/heads/main` (`GITHUB_ACTIONS_ENVIRONMENT` / `GITHUB_ACTIONS_REF`), so a
+run outside the protected environment cannot obtain credentials even if it
+somehow gets the token name. The token name itself is not a secret: GitHub
+proves the run's identity with its OIDC token.
+
 GitHub creates the environment automatically on the first run, but add the
 protection rules *before* the first deploy. Store the values below as
 **environment** variables/secrets so the gate applies to them.
@@ -250,15 +287,21 @@ Settings → Environments → `production` → **Environment variables**:
 
 | Variable | Required | Example |
 | --- | --- | --- |
-| `VPS_HOST` | yes | `vps.example.com` |
 | `TELEPORT_DOMAIN` | yes | `vps.example.com` |
 | `GITHUB_ORG` | yes | `my-org` |
 | `GITHUB_ADMIN_TEAM` | yes | `owners` (or a team you created) |
 | `GITHUB_OAUTH_CLIENT_ID` | yes | `Ov23li...` (public by design) |
-| `VPS_USER` | no | `ubuntu` (default) |
-| `VPS_SSH_PORT` | no | `2222` |
+| `VPS_USER` | no | `ubuntu` (default); must be in the bot role's logins |
 | `TELEPORT_ACME_EMAIL` | no | defaults to `admin@<domain>` — set a real address, since that mailbox may not exist |
 | `GITHUB_DEVELOPER_TEAM` | no | `vps-devs` |
+| `TELEPORT_BOT_NAME` | no | `github-actions-fifa` (default) |
+| `GITHUB_ACTIONS_REF` | no | `refs/heads/main` (default) |
+| `GITHUB_ACTIONS_ENVIRONMENT` | no | `production` (default) |
+
+`TELEPORT_DOMAIN` is the public proxy address, the Teleport cluster name, and
+the node name registered by `teleport.yaml` in this all-in-one setup. The
+workflow therefore connects to `<TELEPORT_DOMAIN>.<TELEPORT_DOMAIN>`, which is
+how the generated `ssh_config` matches the node.
 
 ### Secrets (encrypted)
 
@@ -266,35 +309,54 @@ Settings → Environments → `production` → **Environment secrets**:
 
 | Secret | Required | Notes |
 | --- | --- | --- |
-| `VPS_SSH_PRIVATE_KEY` | yes | private half of an authorized key |
 | `GITHUB_OAUTH_CLIENT_SECRET` | yes | OAuth app client secret |
 | `SSH_CONTROL_ALLOW_CIDR` | no | `203.0.113.10/32`; kept secret so your IP isn't published |
+
+There is **no deploy SSH key**. The workflow's `permissions: id-token: write`
+lets it request a GitHub OIDC token, which Teleport exchanges for a
+certificate valid for 30 minutes.
 
 ### Set them from the CLI
 
 ```bash
 # non-sensitive configuration
-gh variable set VPS_HOST --env production --body "vps.example.com"
 gh variable set TELEPORT_DOMAIN --env production --body "vps.example.com"
-gh variable set VPS_SSH_PORT --env production --body "2222"
 gh variable set GITHUB_ORG --env production --body "my-org"
 gh variable set GITHUB_ADMIN_TEAM --env production --body "owners"
 gh variable set GITHUB_OAUTH_CLIENT_ID --env production --body "Ov23li..."
 
 # secrets (prompted, never on the command line)
-gh secret set VPS_SSH_PRIVATE_KEY --env production < ~/.ssh/deploy_key
 gh secret set GITHUB_OAUTH_CLIENT_SECRET --env production
 ```
+
+### Bootstrap the bot first
+
+The workflow cannot create the very bot it needs to authenticate. On a new or
+existing VPS, run the playbook once locally (Step 4) with SSH key access so the
+bot, its role and the join token exist. After that, the workflow is fully
+keyless. If you ever remove the bot, repeat this bootstrap.
+
+If you changed `TELEPORT_BOT_NAME` or `VPS_USER` in GitHub, set the matching
+`teleport_bot_name` / `teleport_bot_logins` in `vars.yml` before this run: the
+workflow can only use credentials that already exist.
 
 ### What the workflow does
 
 1. Installs Ansible from `requirements.txt`.
 2. Validates that all required values are present.
-3. Writes the private key to `~/.ssh/deploy_key` (mode `600`) and pins the
-   host key with `ssh-keyscan`; `ANSIBLE_HOST_KEY_CHECKING=True`.
-4. Renders `vars.ci.yml` from the variables/secrets.
-5. Runs the playbook with `--check --diff` when `check_mode` is set.
-6. Deletes `vars.ci.yml` in an `if: always()` step.
+3. Renders `vars.ci.yml` from the variables/secrets, including the current
+   repository (`github.repository`) and the configured ref/environment for the
+   join token.
+4. Installs `tbot`/`tsh` via `teleport-actions/setup` and authenticates with
+   `teleport-actions/auth` using GitHub OIDC. It never writes or reads an SSH
+   private key.
+5. Verifies access with `tsh ls` and a test SSH connection through the
+   `tbot`-generated SSH config.
+6. Runs the playbook over the Teleport proxy using that SSH config (which
+   supplies the short-lived certificate, proxy command and host CA, and routes
+   to `<node>.<cluster>`), with `--check --diff` when `check_mode` is set.
+   Host certificates are verified against the generated `known_hosts`.
+7. Deletes `vars.ci.yml` in an `if: always()` step.
 
 ### Workflow inputs
 
@@ -323,8 +385,14 @@ code, not the secrets.
 - A secret that has been pasted into `vars.yml`, a chat, or a log is
   compromised even if the file is ignored or deleted. Rotate it in the OAuth
   app and update both the GitHub secret and local `vars.yml`.
-- The deploy SSH key is root-equivalent because Ansible uses `sudo`. Use a
-  dedicated key and remove it from `authorized_keys` if it leaks.
+- There is no deploy SSH key to leak. The bot's join token name is not
+  sensitive for the GitHub join method: trust comes from the OIDC token, and
+  the token resource only accepts the configured repository, ref and
+  environment. The bot role allows only the `ubuntu` login on the
+  `role: vps` node.
+- To revoke CI access entirely, run `sudo tctl bots rm github-actions-fifa`
+  (or remove the bot and token resources) and redeploy; the workflow will fail
+  to authenticate until you bootstrap it again.
 
 Alternatives if you do not want secrets in GitHub at all:
 
@@ -381,11 +449,13 @@ Open the printed URL to set a password and MFA.
 | Add another admin | Invite them to the org and to `github_admin_team` (`owners` or your own team). No redeploy needed — teams are read from GitHub at login |
 | Rotate the OAuth secret | Generate a new secret in the OAuth app, update the GitHub secret **and** local `vars.yml`, redeploy |
 | Pin Teleport | Set `teleport_version` locally, or pass the `teleport_version` workflow input |
-| Change SSH port | Update `ansible_ssh_port` / `VPS_SSH_PORT` **and** the sshd/OVH port mapping; the playbook only changes where Ansible connects |
-| Disable native SSH lockdown | Remove `ssh_control_allow_cidr`; the playbook deletes the sshd block and restarts SSH |
+| Change the CI repository/ref/environment | Update `github_actions_repository` / `github_actions_ref` / `github_actions_environment` (or the `GITHUB_ACTIONS_*` environment variables) and redeploy locally. GitHub Actions cannot redeploy until it is allowed again |
+| Revoke CI access | `sudo tctl bots rm github-actions-fifa` and `sudo tctl rm token/github-actions-fifa`. Bootstrap with a local run if you want to restore it |
+| Change SSH port | Update `ansible_ssh_port` **and** the sshd/OVH port mapping for local/key-based access. The Actions workflow does not use native SSH; it always reaches the node through Teleport on `3022` |
+| Disable native SSH lockdown | Remove `ssh_control_allow_cidr`; the playbook deletes the sshd block and restarts SSH. This does not affect the Teleport bot |
 
-Role and connector updates are applied with `tctl create --force`, so
-redeploying overwrites them in place rather than duplicating them.
+Role, bot, token and connector updates are applied with `tctl create --force`,
+so redeploying overwrites them in place rather than duplicating them.
 
 ## Troubleshooting
 
@@ -424,17 +494,52 @@ and that the OAuth app is authorized for the organization
 resources are overwritten. If you renamed a role/connector, the old resource
 remains; delete it with `tctl rm <kind>/<name>`.
 
-**Actions cannot connect** — check that the VPS firewall allows the runner,
-that `VPS_SSH_PRIVATE_KEY` matches an authorized key, that the environment
-approval has been granted, and that `ssh_control_allow_cidr` does not exclude
-GitHub's (dynamic) runner addresses.
+**Actions cannot authenticate** — the bot must exist before the workflow can
+use it. Check the join token, bot and role on the VPS:
+
+```bash
+sudo tctl get bot/github-actions-fifa
+sudo tctl get role/github-actions-fifa
+sudo tctl get token/github-actions-fifa
+```
+
+Then check that the token's `repository` matches the repo running the
+workflow (including the owner), and that `ref` / `environment` match the run
+(`refs/heads/main`, `production` by default). OIDC joins are also rejected if
+the run's environment protection has not been approved. If the bot is missing,
+bootstrap it with a local deploy.
+
+**`teleport-actions/auth` says the token/join method is invalid** — the join
+token resource is missing or was renamed. `TELEPORT_BOT_NAME` in GitHub must
+match the token name created by the playbook (`github-actions-fifa` by
+default). Re-run the playbook locally, then retry the workflow.
+
+**`ssh: Could not resolve hostname` or ProxyCommand failures** — Ansible
+connects through the `ssh_config` generated by `tbot`, so the target is
+`<node>.<cluster>`. Confirm `tsh ls` shows the node and that `TELEPORT_DOMAIN`
+matches the node and cluster names registered by `teleport.yaml`
+(`teleport_domain_or_ip`). Test manually with the bot's generated config:
+
+```bash
+ssh -F "$SSH_CONFIG" ubuntu@vps.example.com.vps.example.com true
+```
+
+The `ssh_config` path is the `ssh-config` output of
+`teleport-actions/auth`; you can also reproduce it locally by running `tbot`
+with an `identity` output.
+
+**Actions cannot connect after enabling `ssh_control_allow_cidr`** — that
+setting restricts native OpenSSH authentication only. The bot uses the
+Teleport SSH service, so it is unaffected; native break-glass access from your
+IP still needs to be allowed.
 
 **Workflow is waiting** — a required reviewer has to approve the run
 (Actions → the run → *Review deployments*).
 
-**Local deploy connects to the wrong host** — `ansible.cfg` points at
-`inventory.ini`, which is hardcoded to `vps.example.com`. Edit that
-file or override with `-i` / `-e ansible_host=...`.
+**Local deploy connects to the wrong host** — confirm `teleport_domain_or_ip`
+in your gitignored `vars.yml` is correct. The tracked `inventory.ini` contains
+only a generic host alias; the playbook uses `teleport_domain_or_ip` as the
+SSH destination.
 
 **`Callback dispatch 'v2_on_file_diff' failed ... 'AnsibleDumper' is not defined`**
 — harmless warning from the `community.general` `yaml` stdout callback, which
@@ -444,8 +549,8 @@ run itself is fine. This repo's `ansible.cfg` uses the builtin callback with
 `callback_result_format = yaml` instead — remove any `stdout_callback = yaml`
 override, or upgrade `ansible` / `community.general`.
 
-**`--check` reports no changes for roles or the connector** — expected. The
-`command` tasks (`tctl create --force`) are skipped in check mode; only
+**`--check` reports no changes for roles, the bot or the connector** — expected.
+The `command` tasks (`tctl create --force`) are skipped in check mode; only
 package, config and sshd changes are reported.
 
 **`3022` or `3025` answers from the internet** — this playbook configures no
@@ -474,10 +579,13 @@ The repo ships an OpenCode configuration in `.opencode/`:
 | `requirements.txt` | `ansible>=12,<13` for local and CI installs |
 | `templates/teleport.yaml.j2` | Teleport services, proxy on 443, ACME |
 | `templates/teleport-role.yaml.j2` | Teleport RBAC role template |
+| `templates/teleport-bot.yaml.j2` | Machine & Workload Identity bot for GitHub Actions |
+| `templates/teleport-bot-role.yaml.j2` | Bot role: `ubuntu` login, `role: vps` node only |
+| `templates/github-actions-token.yaml.j2` | GitHub OIDC join token scoped to repo/ref/environment |
 | `templates/github-connector.yaml.j2` | GitHub OAuth connector (`teams_to_roles`) |
 | `vars.example.yml` | Template for local variables; copy to `vars.yml` |
 | `vars.yml` | Local secrets/config — gitignored, never commit |
-| `inventory.ini` | Inventory entry for the VPS (hardcoded host) |
+| `inventory.ini` | Tracked inventory with a generic host alias |
 | `.github/workflows/deploy.yml` | Manual, approval-gated deploy |
 | `scripts/local-test.sh` | Local helper around `ansible-playbook` |
 | `.opencode/` | OpenCode agent, commands and permission config |

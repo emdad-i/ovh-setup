@@ -1,0 +1,15 @@
+kind: role
+version: v7
+metadata:
+  name: "{{ teleport_bot_role }}"
+spec:
+  allow:
+    logins:
+{% for login in teleport_bot_logins %}
+      - "{{ login }}"
+{% endfor %}
+    # Only the VPS node, which carries this label in teleport.yaml.
+    node_labels:
+      role: vps
+  options:
+    max_session_ttl: "{{ teleport_bot_max_session_ttl | default('1h') }}"
