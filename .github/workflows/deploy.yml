@@ -29,16 +29,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
-    # Secrets for this job live in the "production" environment, not in the
-    # repository files. Add protection rules under
-    # Settings -> Environments -> production:
+    # Secrets for this job live in the selected deployment environment, not in
+    # the repository files. Add protection rules under Settings ->
+    # Environments -> <deployment environment>:
     #   - Required reviewers (you) so every deploy needs approval
     #   - Deployment branches: main only
     # GitHub creates the environment on first use if it does not exist.
     #
     # The join token created by the playbook is restricted to this same
     # environment and ref, so a run outside them cannot authenticate.
-    environment: production
+    environment: ${{ vars.GH_ACTIONS_ENVIRONMENT || 'production' }}
 
     steps:
       - name: Check out repository
@@ -95,7 +95,7 @@ jobs:
           # needs to be generated or stored.
           CI_REPOSITORY: ${{ github.repository }}
           CI_REF: ${{ vars.GH_ACTIONS_REF || 'refs/heads/main' }}
-          CI_ENVIRONMENT: ${{ vars.GH_ACTIONS_ENVIRONMENT || 'production' }}
+          CI_ENVIRONMENT: ${{ github.environment }}
           TELEPORT_BOT_NAME: ${{ vars.TELEPORT_BOT_NAME || 'github-actions-ovh-setup' }}
         run: |
           python3 - <<'PY'

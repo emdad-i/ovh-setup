@@ -265,21 +265,22 @@ via the `check_mode` input.
 
 ### Environment and approval gate
 
-The job targets the **`production`** environment
-(Settings → Environments → `production`). Configure:
+The job targets the **`production`** environment by default. Set the
+repository or organization variable `GH_ACTIONS_ENVIRONMENT` to target a
+different environment name. Configure the selected environment:
 
 - **Required reviewers** → every deploy waits for your approval.
 - **Deployment branches** → `main` only.
 
-The playbook scopes the GitHub join token to this environment and to
-`refs/heads/main` (`GH_ACTIONS_ENVIRONMENT` / `GH_ACTIONS_REF`), so a
+The playbook scopes the GitHub join token to the environment selected by
+`GH_ACTIONS_ENVIRONMENT` and to `refs/heads/main` (`GH_ACTIONS_REF`), so a
 run outside the protected environment cannot obtain credentials even if it
 somehow gets the token name. The token name itself is not a secret: GitHub
 proves the run's identity with its OIDC token.
 
 GitHub creates the environment automatically on the first run, but add the
-protection rules *before* the first deploy. Store the values below as
-**environment** variables/secrets so the gate applies to them.
+protection rules *before* the first deploy. Store the deployment values below
+as **environment** variables/secrets so the gate applies to them.
 
 > On GitHub Free, Pro and Team plans, required reviewers only work on **public**
 > repositories. A private personal repo can still deploy, but the manual
@@ -288,7 +289,8 @@ protection rules *before* the first deploy. Store the values below as
 
 ### Variables (non-sensitive)
 
-Settings → Environments → `production` → **Environment variables**:
+Settings → Environments → `<deployment environment>` → **Environment
+variables**:
 
 | Variable | Required | Example |
 | --- | --- | --- |
@@ -302,7 +304,10 @@ Settings → Environments → `production` → **Environment variables**:
 | `GH_BOT_MANAGER_TEAM` | no | `bot-manager` (default) |
 | `TELEPORT_BOT_NAME` | no | `github-actions-ovh-setup` (default) |
 | `GH_ACTIONS_REF` | no | `refs/heads/main` (default) |
-| `GH_ACTIONS_ENVIRONMENT` | no | `production` (default) |
+
+`GH_ACTIONS_ENVIRONMENT` is a repository or organization variable, not an
+environment variable: the workflow uses it to select the environment before
+that environment's variables are available. It defaults to `production`.
 
 `TELEPORT_DOMAIN` is the public proxy address, the Teleport cluster name, and
 the node name registered by `teleport.yaml` in this all-in-one setup. The
@@ -311,7 +316,8 @@ how the generated `ssh_config` matches the node.
 
 ### Secrets (encrypted)
 
-Settings → Environments → `production` → **Environment secrets**:
+Settings → Environments → `<deployment environment>` → **Environment
+secrets**:
 
 | Secret | Required | Notes |
 | --- | --- | --- |
@@ -330,6 +336,9 @@ gh variable set TELEPORT_DOMAIN --env production --body "vps.example.com"
 gh variable set GH_ORG --env production --body "my-org"
 gh variable set GH_ADMIN_TEAM --env production --body "owners"
 gh variable set GH_OAUTH_CLIENT_ID --env production --body "Ov23li..."
+
+# repository-level variable used to select the deployment environment
+gh variable set GH_ACTIONS_ENVIRONMENT --body "production"
 
 # secrets (prompted, never on the command line)
 gh secret set GH_OAUTH_CLIENT_SECRET --env production
