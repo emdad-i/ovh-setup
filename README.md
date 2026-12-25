@@ -265,9 +265,10 @@ via the `check_mode` input.
 
 ### Environment and approval gate
 
-The job targets the **`production`** environment by default. Set the
-repository or organization variable `GH_ACTIONS_ENVIRONMENT` to target a
-different environment name. Configure the selected environment:
+The job targets the environment named by the repository or organization
+Actions variable `GH_ACTIONS_ENVIRONMENT`. Set it to `production` for the
+default setup, or to another environment name. Configure the selected
+environment:
 
 - **Required reviewers** → every deploy waits for your approval.
 - **Deployment branches** → `main` only.
@@ -282,12 +283,30 @@ GitHub creates the environment automatically on the first run, but add the
 protection rules *before* the first deploy. Store the deployment values below
 as **environment** variables/secrets so the gate applies to them.
 
+`GH_ACTIONS_ENVIRONMENT` is the exception: create it as a repository or
+organization **Actions variable** under Settings → Secrets and variables →
+Actions → Variables. It is required because the workflow uses it to select
+the environment before that environment's variables are available.
+
 > On GitHub Free, Pro and Team plans, required reviewers only work on **public**
 > repositories. A private personal repo can still deploy, but the manual
 > approval gate needs GitHub Enterprise — otherwise use `check_mode` and run
 > the workflow yourself, or deploy locally.
 
 ### Variables (non-sensitive)
+
+#### Repository or organization Actions variables
+
+Settings → Secrets and variables → Actions → Variables:
+
+| Variable | Required | Example | Purpose |
+| --- | --- | --- | --- |
+| `GH_ACTIONS_ENVIRONMENT` | yes | `production` | Selects the GitHub environment that receives the deploy. |
+
+Do not add `GH_ACTIONS_ENVIRONMENT` to an environment's variables. It must
+be available before GitHub selects that environment.
+
+#### Deployment environment variables
 
 Settings → Environments → `<deployment environment>` → **Environment
 variables**:
@@ -304,10 +323,6 @@ variables**:
 | `GH_BOT_MANAGER_TEAM` | no | `bot-manager` (default) |
 | `TELEPORT_BOT_NAME` | no | `github-actions-ovh-setup` (default) |
 | `GH_ACTIONS_REF` | no | `refs/heads/main` (default) |
-
-`GH_ACTIONS_ENVIRONMENT` is a repository or organization variable, not an
-environment variable: the workflow uses it to select the environment before
-that environment's variables are available. It defaults to `production`.
 
 `TELEPORT_DOMAIN` is the public proxy address, the Teleport cluster name, and
 the node name registered by `teleport.yaml` in this all-in-one setup. The
@@ -465,7 +480,7 @@ Open the printed URL to set a password and MFA.
 | Add another admin | Invite them to the org and to `github_admin_team` (`owners` or your own team). No redeploy needed — teams are read from GitHub at login |
 | Rotate the OAuth secret | Generate a new secret in the OAuth app, update the GitHub secret **and** local `vars.yml`, redeploy |
 | Pin Teleport | Set `teleport_version` locally, or pass the `teleport_version` workflow input |
-| Change the CI repository/ref/environment | Update `github_actions_repository` / `github_actions_ref` / `github_actions_environment` (or the `GH_ACTIONS_*` environment variables) and redeploy locally. GitHub Actions cannot redeploy until it is allowed again |
+| Change the CI repository/ref/environment | Update `github_actions_repository` / `github_actions_ref` / `github_actions_environment`, or update the repository Actions variables and redeploy locally. GitHub Actions cannot redeploy until it is allowed again |
 | Revoke CI access | `sudo tctl bots rm github-actions-ovh-setup` and `sudo tctl rm token/github-actions-ovh-setup`. Bootstrap with a local run if you want to restore it |
 | Change SSH port | Update `ansible_ssh_port` **and** the sshd/OVH port mapping for local/key-based access. The Actions workflow does not use native SSH; it always reaches the node through Teleport on `3022` |
 | Disable native SSH lockdown | Remove `ssh_control_allow_cidr`; the playbook deletes the sshd block and restarts SSH. This does not affect the Teleport bot |

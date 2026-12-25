@@ -64,13 +64,14 @@ jobs:
           GH_ADMIN_TEAM: ${{ vars.GH_ADMIN_TEAM }}
           GH_OAUTH_CLIENT_ID: ${{ vars.GH_OAUTH_CLIENT_ID }}
           GH_OAUTH_CLIENT_SECRET: ${{ secrets.GH_OAUTH_CLIENT_SECRET }}
+          GH_ACTIONS_ENVIRONMENT: ${{ vars.GH_ACTIONS_ENVIRONMENT }}
           TELEPORT_BOT_NAME: ${{ vars.TELEPORT_BOT_NAME || 'github-actions-ovh-setup' }}
         run: |
           set -euo pipefail
           missing=0
           for name in TELEPORT_DOMAIN GH_ORG GH_ADMIN_TEAM \
                       GH_OAUTH_CLIENT_ID GH_OAUTH_CLIENT_SECRET \
-                      TELEPORT_BOT_NAME; do
+                      GH_ACTIONS_ENVIRONMENT TELEPORT_BOT_NAME; do
             if [ -z "${!name:-}" ]; then
               echo "::error::Missing configuration value: ${name}"
               missing=1
@@ -90,12 +91,13 @@ jobs:
           GH_OAUTH_CLIENT_ID: ${{ vars.GH_OAUTH_CLIENT_ID }}
           GH_OAUTH_CLIENT_SECRET: ${{ secrets.GH_OAUTH_CLIENT_SECRET }}
           SSH_CONTROL_ALLOW_CIDR: ${{ secrets.SSH_CONTROL_ALLOW_CIDR }}
+          GH_ACTIONS_ENVIRONMENT: ${{ vars.GH_ACTIONS_ENVIRONMENT }}
           # The repository and protected environment running this workflow.
           # The join token is scoped to these values, so no static credential
           # needs to be generated or stored.
           CI_REPOSITORY: ${{ github.repository }}
           CI_REF: ${{ vars.GH_ACTIONS_REF || 'refs/heads/main' }}
-          CI_ENVIRONMENT: ${{ github.environment }}
+          CI_ENVIRONMENT: ${{ vars.GH_ACTIONS_ENVIRONMENT }}
           TELEPORT_BOT_NAME: ${{ vars.TELEPORT_BOT_NAME || 'github-actions-ovh-setup' }}
         run: |
           python3 - <<'PY'
